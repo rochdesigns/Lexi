@@ -23,7 +23,7 @@ class CreateDebt extends WriteTool
      * through, so the rules cannot drift from the app's. Amount arguments
      * arrive in centavos and the form takes pesos.
      */
-    private const FIELDS = [
+    public const FIELDS = [
         'name' => 'name',
         'type' => 'type',
         'lender' => 'lender',
@@ -37,7 +37,7 @@ class CreateDebt extends WriteTool
         'minPaymentPercent' => 'min_payment_percent',
     ];
 
-    private const AMOUNT_FIELDS = [
+    public const AMOUNT_FIELDS = [
         'outstandingBalanceCentavos' => 'outstanding_balance',
         'creditLimitCentavos' => 'credit_limit',
         'minPaymentFloorCentavos' => 'min_payment_floor',
@@ -48,7 +48,7 @@ class CreateDebt extends WriteTool
 
     protected string $name = 'create_debt';
 
-    protected string $description = 'Add a new debt: a credit card, a loan, buy-now-pay-later (bnpl) or an informal debt owed to a person. It adds a new debt and cannot edit or delete one; do not call it twice for the same debt, and check list_debts first. Required for every type: name, type, interestType and, except for informal debts, dueDay. Informal: also outstandingBalanceCentavos. Credit card: also creditLimitCentavos, statementDay and either revolvingBalanceCentavos or totalDueCentavos (the whole statement, from which its installments are taken). Loan or bnpl: also a plan with totalMonths, startMonth and monthlyAmountCentavos (principalCentavos too for amortized and add_on). interestType amortized and revolving also need monthlyInterestRate.';
+    protected string $description = 'Add a new debt: a credit card, a loan, buy-now-pay-later (bnpl) or an informal debt owed to a person. It adds a new debt; use update_debt or delete_debt for an existing one; do not call it twice for the same debt, and check list_debts first. Required for every type: name, type, interestType and, except for informal debts, dueDay. Informal: also outstandingBalanceCentavos. Credit card: also creditLimitCentavos, statementDay and either revolvingBalanceCentavos or totalDueCentavos (the whole statement, from which its installments are taken). Loan or bnpl: also a plan with totalMonths, startMonth and monthlyAmountCentavos (principalCentavos too for amortized and add_on). interestType amortized and revolving also need monthlyInterestRate.';
 
     public function schema(JsonSchema $schema): array
     {

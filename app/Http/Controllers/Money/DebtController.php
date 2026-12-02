@@ -16,7 +16,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -103,15 +102,7 @@ class DebtController extends Controller
     {
         abort_if($debt->user_id !== $request->user()->id, 403);
 
-        DB::transaction(function () use ($request, $debt): void {
-            $debt->update($request->debtAttributes());
-
-            if ($request->isCard()) {
-                $debt->cardDetail()->updateOrCreate([], $request->cardAttributes());
-            } else {
-                $debt->cardDetail()->delete();
-            }
-        });
+        $this->ledger->updateDebt($debt, $request);
 
         return back();
     }
