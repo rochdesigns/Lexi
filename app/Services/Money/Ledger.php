@@ -110,6 +110,22 @@ class Ledger
     }
 
     /**
+     * Saves an edited debt. A debt that is no longer a card loses its card details.
+     */
+    public function updateDebt(Debt $debt, DebtRequest $request): void
+    {
+        DB::transaction(function () use ($debt, $request): void {
+            $debt->update($request->debtAttributes());
+
+            if ($request->isCard()) {
+                $debt->cardDetail()->updateOrCreate([], $request->cardAttributes());
+            } else {
+                $debt->cardDetail()->delete();
+            }
+        });
+    }
+
+    /**
      * Payments are history. A debt with only a balance (informal) has it
      * brought down, and a payment that names the account it was paid from takes
      * the amount out of that account.
