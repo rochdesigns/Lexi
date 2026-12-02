@@ -1,10 +1,13 @@
 <?php
 
 use App\Mcp\Servers\MoneyServer;
+use App\Mcp\Tools\Money\Write\CreateBill;
 use App\Mcp\Tools\Money\Write\CreateDebt;
+use App\Mcp\Tools\Money\Write\DeleteBill;
 use App\Mcp\Tools\Money\Write\DeleteDebt;
 use App\Mcp\Tools\Money\Write\RecordDebtPayment;
 use App\Mcp\Tools\Money\Write\RecordTransaction;
+use App\Mcp\Tools\Money\Write\UpdateBill;
 use App\Mcp\Tools\Money\Write\UpdateDebt;
 use App\Mcp\Tools\Money\Write\UpdateTransaction;
 use App\Models\Money\Account;
@@ -40,7 +43,7 @@ test('a read-only token is not offered the write tools', function (): void {
     $this->postJson('/mcp/money', rpc('tools/list'))
         ->assertOk()
         ->assertSee('list_accounts')
-        ->assertDontSee(['record_transaction', 'record_debt_payment', 'update_transaction', 'update_debt', 'delete_debt']);
+        ->assertDontSee(['record_transaction', 'record_debt_payment', 'update_transaction', 'update_debt', 'delete_debt', 'create_bill', 'update_bill', 'delete_bill']);
 });
 
 test('a token with the write scope is offered the write tools', function (): void {
@@ -255,19 +258,19 @@ test('a debt payment cannot be paid from another user\'s account', function (): 
 test('the recording tools are annotated as additive, never destructive', function (string $tool): void {
     expect((new $tool)->toArray()['annotations'])->toMatchArray(['destructiveHint' => false, 'idempotentHint' => false])
         ->not->toHaveKey('readOnlyHint');
-})->with([RecordTransaction::class, RecordDebtPayment::class, CreateDebt::class]);
+})->with([RecordTransaction::class, RecordDebtPayment::class, CreateDebt::class, CreateBill::class]);
 
 test('the edit and delete tools are annotated as destructive and idempotent', function (string $tool): void {
     expect((new $tool)->toArray()['annotations'])->toMatchArray(['destructiveHint' => true, 'idempotentHint' => true])
         ->not->toHaveKey('readOnlyHint');
-})->with([UpdateTransaction::class, UpdateDebt::class, DeleteDebt::class]);
+})->with([UpdateTransaction::class, UpdateDebt::class, DeleteDebt::class, UpdateBill::class, DeleteBill::class]);
 
 test('the server exposes exactly the reviewed write tools, and none of them is also a read tool', function (): void {
     $names = collect(MoneyServer::WRITE_TOOLS)->map(fn (string $tool): string => (new $tool)->name())->sort()->values()->all();
 
-    expect($names)->toBe(['create_debt', 'delete_debt', 'record_debt_payment', 'record_transaction', 'update_debt', 'update_transaction'])
+    expect($names)->toBe(['create_bill', 'create_debt', 'delete_bill', 'delete_debt', 'record_debt_payment', 'record_transaction', 'update_bill', 'update_debt', 'update_transaction'])
         ->and(array_intersect(MoneyServer::TOOLS, MoneyServer::WRITE_TOOLS))->toBe([])
-        ->and(MoneyServer::WRITE_TOOLS)->toBe([RecordTransaction::class, RecordDebtPayment::class, CreateDebt::class, UpdateTransaction::class, UpdateDebt::class, DeleteDebt::class]);
+        ->and(MoneyServer::WRITE_TOOLS)->toBe([RecordTransaction::class, RecordDebtPayment::class, CreateDebt::class, UpdateTransaction::class, UpdateDebt::class, DeleteDebt::class, CreateBill::class, UpdateBill::class, DeleteBill::class]);
 });
 
 /**
@@ -535,7 +538,7 @@ test('a read-only token cannot edit a transaction', function (): void {
 /**
  * @param  array<string, mixed>  $arguments
  */
-function callDebtTool(mixed $test, string $tool, array $arguments): TestResponse
+function callMoneyTool(mixed $test, string $tool, array $arguments): TestResponse
 {
     return $test->postJson('/mcp/money', rpc('tools/call', ['name' => $tool, 'arguments' => $arguments]));
 }
@@ -544,7 +547,7 @@ test('an edit changes only the debt fields it names', function (): void {
     $user = signedIn();
     $debt = Debt::factory()->for($user)->create(['type' => DebtType::Informal, 'interest_type' => 'none', 'outstanding_balance' => 500_000, 'lender' => 'Ate Mia', 'notes' => 'old']);
 
-    callDebtTool($this, 'update_debt', ['debtId' => $debt->id, 'outstandingBalanceCentavos' => 300_050, 'notes' => null])
+    callMoneyTool($this, 'update_debt', ['debtId' => $debt->id, 'outstandingBalanceCentavos' => 300_050, 'notes' => null])
         ->assertOk()->assertJsonPath('result.structuredContent.debt.id', $debt->id);
 
     $debt->refresh();
@@ -556,13 +559,13 @@ test('an edit changes only the debt fields it names', function (): void {
 test('a card edit keeps its card details and changes the one named', function (): void {
     $user = signedIn();
 
-    callDebtTool($this, 'create_debt', [
+    callMoneyTool($this, 'create_debt', [
         'name' => 'BDO', 'type' => 'credit_card', 'interestType' => 'revolving', 'monthlyInterestRate' => 3.5, 'dueDay' => 28,
         'creditLimitCentavos' => 10_000_000, 'statementDay' => 8, 'revolvingBalanceCentavos' => 1_000_000,
     ])->assertOk();
     $card = $user->debts()->firstOrFail();
 
-    callDebtTool($this, 'update_debt', ['debtId' => $card->id, 'creditLimitCentavos' => 15_000_000, 'status' => 'paid_off'])->assertOk();
+    callMoneyTool($this, 'update_debt', ['debtId' => $card->id, 'creditLimitCentavos' => 15_000_000, 'status' => 'paid_off'])->assertOk();
 
     $card->refresh()->load('cardDetail');
     expect($card->cardDetail->credit_limit)->toBe(15_000_000)
@@ -575,7 +578,7 @@ test('an edit that breaks the debt\'s rules is rejected and nothing changes', fu
     $user = signedIn();
     $debt = Debt::factory()->for($user)->create(['type' => DebtType::Informal, 'interest_type' => 'none', 'outstanding_balance' => 500_000]);
 
-    callDebtTool($this, 'update_debt', ['debtId' => $debt->id, 'interestType' => 'amortized'])
+    callMoneyTool($this, 'update_debt', ['debtId' => $debt->id, 'interestType' => 'amortized'])
         ->assertOk()->assertJsonMissingPath('result.structuredContent');
 
     expect($debt->fresh()->interest_type->value)->toBe('none');
@@ -585,7 +588,7 @@ test('another user\'s debt cannot be edited or deleted', function (string $tool)
     signedIn();
     $debt = Debt::factory()->create(['name' => 'Theirs']);
 
-    callDebtTool($this, $tool, ['debtId' => $debt->id])->assertOk()->assertJsonPath('result.isError', true);
+    callMoneyTool($this, $tool, ['debtId' => $debt->id])->assertOk()->assertJsonPath('result.isError', true);
 
     expect($debt->fresh())->not->toBeNull()->and($debt->fresh()->name)->toBe('Theirs');
 })->with(['update_debt', 'delete_debt']);
@@ -595,10 +598,10 @@ test('deleting a debt puts its payments back into their accounts', function (): 
     $account = Account::factory()->for($user)->create(['balance' => 100_000]);
     $debt = Debt::factory()->for($user)->create(['type' => DebtType::CreditCard]);
 
-    callDebtTool($this, 'record_debt_payment', ['debtId' => $debt->id, 'amountCentavos' => 40_000, 'accountId' => $account->id])->assertOk();
+    callMoneyTool($this, 'record_debt_payment', ['debtId' => $debt->id, 'amountCentavos' => 40_000, 'accountId' => $account->id])->assertOk();
     expect($account->fresh()->balance)->toBe(60_000);
 
-    callDebtTool($this, 'delete_debt', ['debtId' => $debt->id])->assertOk()->assertJsonPath('result.structuredContent.debt.id', $debt->id);
+    callMoneyTool($this, 'delete_debt', ['debtId' => $debt->id])->assertOk()->assertJsonPath('result.structuredContent.debt.id', $debt->id);
 
     expect(Debt::find($debt->id))->toBeNull()->and($account->fresh()->balance)->toBe(100_000);
 });
@@ -607,7 +610,80 @@ test('a read-only token cannot edit or delete a debt', function (string $tool): 
     $user = signedIn(['mcp:use']);
     $debt = Debt::factory()->for($user)->create(['name' => 'Mine']);
 
-    callDebtTool($this, $tool, ['debtId' => $debt->id, 'name' => 'Changed'])->assertOk()->assertJsonMissingPath('result.structuredContent');
+    callMoneyTool($this, $tool, ['debtId' => $debt->id, 'name' => 'Changed'])->assertOk()->assertJsonMissingPath('result.structuredContent');
 
     expect($debt->fresh()?->name)->toBe('Mine');
 })->with(['update_debt', 'delete_debt']);
+
+test('a bill is created paid from an account', function (): void {
+    $user = signedIn();
+    $account = Account::factory()->for($user)->create();
+
+    callMoneyTool($this, 'create_bill', ['name' => 'Meralco', 'amountCentavos' => 350_050, 'frequency' => 'monthly', 'dueDay' => 20, 'accountId' => $account->id])
+        ->assertOk()->assertJsonPath('result.structuredContent.bill.amount', 350_050);
+
+    $bill = $user->bills()->firstOrFail();
+    expect($bill->account_id)->toBe($account->id)->and($bill->autopay)->toBeFalse()->and($bill->due_month)->toBeNull();
+});
+
+test('a bill that breaks the rules is rejected and nothing is written', function (array $arguments): void {
+    $user = signedIn();
+
+    callMoneyTool($this, 'create_bill', $arguments)->assertOk()->assertJsonMissingPath('result.structuredContent');
+
+    expect($user->bills()->count())->toBe(0);
+})->with([
+    'annual without a due month' => [['name' => 'X', 'amountCentavos' => 100, 'frequency' => 'annual', 'dueDay' => 1]],
+    'zero amount' => [['name' => 'X', 'amountCentavos' => 0, 'frequency' => 'monthly', 'dueDay' => 1]],
+    'another user\'s account' => [['name' => 'X', 'amountCentavos' => 100, 'frequency' => 'monthly', 'dueDay' => 1, 'accountId' => 999_999]],
+]);
+
+test('a bill edit changes only what it names, and a card replaces the account', function (): void {
+    $user = signedIn();
+    $account = Account::factory()->for($user)->create();
+    $card = Debt::factory()->for($user)->create(['type' => DebtType::CreditCard]);
+    $bill = Bill::factory()->for($user)->create(['name' => 'Netflix', 'amount' => 54_900, 'frequency' => 'monthly', 'due_day' => 5, 'account_id' => $account->id]);
+
+    callMoneyTool($this, 'update_bill', ['billId' => $bill->id, 'amountCentavos' => 64_900, 'cardId' => $card->id])
+        ->assertOk()->assertJsonPath('result.structuredContent.bill.cardId', $card->id);
+
+    $bill->refresh();
+    expect($bill->amount)->toBe(64_900)
+        ->and($bill->name)->toBe('Netflix')
+        ->and($bill->due_day)->toBe(5)
+        ->and($bill->account_id)->toBeNull()
+        ->and($bill->debt_id)->toBe($card->id);
+});
+
+test('deleting a bill keeps the transactions that paid it', function (): void {
+    $user = signedIn();
+    $account = Account::factory()->for($user)->create(['balance' => 100_000]);
+    $bill = Bill::factory()->for($user)->create(['account_id' => $account->id]);
+
+    callMoneyTool($this, 'record_transaction', ['amountCentavos' => 20_000, 'category' => 'home', 'billId' => $bill->id])->assertOk();
+    callMoneyTool($this, 'delete_bill', ['billId' => $bill->id])->assertOk()->assertJsonPath('result.structuredContent.bill.id', $bill->id);
+
+    expect(Bill::find($bill->id))->toBeNull()
+        ->and($user->transactions()->count())->toBe(1)
+        ->and($user->transactions()->first()->bill_id)->toBeNull()
+        ->and($account->fresh()->balance)->toBe(80_000);
+});
+
+test('another user\'s bill cannot be edited or deleted', function (string $tool): void {
+    signedIn();
+    $bill = Bill::factory()->create(['name' => 'Theirs']);
+
+    callMoneyTool($this, $tool, ['billId' => $bill->id, 'name' => 'Mine'])->assertOk()->assertJsonPath('result.isError', true);
+
+    expect($bill->fresh()?->name)->toBe('Theirs');
+})->with(['update_bill', 'delete_bill']);
+
+test('a read-only token cannot add, edit or delete a bill', function (string $tool): void {
+    $user = signedIn(['mcp:use']);
+    $bill = Bill::factory()->for($user)->create(['name' => 'Mine']);
+
+    callMoneyTool($this, $tool, ['billId' => $bill->id, 'name' => 'Changed', 'amountCentavos' => 100, 'frequency' => 'monthly', 'dueDay' => 1])
+        ->assertOk()->assertJsonMissingPath('result.structuredContent');
+
+    expect($bill->fresh()?->name)->toBe('Mine')->and($user->bills()->count())->toBe(1);
+})->with(['create_bill', 'update_bill', 'delete_bill']);
