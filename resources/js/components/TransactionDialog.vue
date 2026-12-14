@@ -55,7 +55,6 @@ const emit = defineEmits<{ 'update:open': [boolean] }>();
 const form = useForm({
     date: '',
     amount: null as number | null,
-    category: '',
     categoryChoice: '',
     note: '',
     paidWith: '',
@@ -75,7 +74,6 @@ watch(
         form.defaults({
             date: transaction.date,
             amount: toPesos(transaction.amount),
-            category: transaction.category,
             categoryChoice: transaction.customCategoryId
                 ? `custom:${transaction.customCategoryId}`
                 : transaction.category,
@@ -166,6 +164,9 @@ const methodError = computed(() => {
 const toAccountError = computed(
     () => (form.errors as Record<string, string | undefined>).to_account_id,
 );
+const categoryError = computed(
+    () => (form.errors as Record<string, string | undefined>).category,
+);
 
 const fieldClass = formField;
 const labelClass = formLabel;
@@ -234,8 +235,8 @@ const errorClass = formError;
                                 {{ custom.name }}
                             </option>
                         </select>
-                        <p v-if="form.errors.category" :class="errorClass">
-                            {{ form.errors.category }}
+                        <p v-if="categoryError" :class="errorClass">
+                            {{ categoryError }}
                         </p>
                     </div>
                     <div>
