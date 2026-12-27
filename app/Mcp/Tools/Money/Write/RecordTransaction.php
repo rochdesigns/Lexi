@@ -22,7 +22,7 @@ class RecordTransaction extends WriteTool
 
     protected string $name = 'record_transaction';
 
-    protected string $description = 'Record one expense, one amount of money received, or one transfer between the user\'s own accounts. An expense is paid from one of the user\'s accounts (accountId) or charged to one of their credit cards (debtId), never both. Income is paid into an account (accountId). A transfer (kind transfer) moves money from one account (accountId) to a different one (toAccountId). It adds a new entry and changes the account balance; use update_transaction to change an entry. Get ids from list_accounts, list_categories, list_debts and list_income_sources, and do not call it twice for the same purchase.';
+    protected string $description = 'Record one expense, one amount of money received, or one transfer between the user\'s own accounts. An expense is paid from one of the user\'s accounts (accountId) or charged to one of their credit cards (debtId), never both. Income is paid into an account (accountId). A transfer (kind transfer) moves money from one account (accountId) to a different one (toAccountId). It adds a new entry and changes the account balance; use update_transaction to change an entry and delete_transaction to remove one. To match an account to its real balance use adjust_account_balance. Get ids from list_accounts, list_categories, list_debts and list_income_sources, and do not call it twice for the same purchase.';
 
     public function schema(JsonSchema $schema): array
     {

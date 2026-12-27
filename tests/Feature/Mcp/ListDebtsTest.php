@@ -40,7 +40,7 @@ test('it lists debts with plans and recent payments', function (): void {
                 ->where('totalRemaining', $projection->totalRemaining($loan, $today))
                 ->where('nextDueDate', $projection->nextDueDate($loan, $today)?->toDateString())
                 ->has('plans', 1)
-                ->has('plans.0', fn ($p) => $p->where('monthlyAmount', 500_000)->where('totalMonths', 6)->where('startMonth', '2026-10')->where('endMonth', $projection->endMonth($plan)->format('Y-m'))->where('monthsLeft', $projection->monthsLeft($plan, $today))->where('remainingBalance', $projection->remainingBalance($plan, $today))->etc())
+                ->has('plans.0', fn ($p) => $p->where('id', $plan->id)->where('monthlyAmount', 500_000)->where('totalMonths', 6)->where('startMonth', '2026-10')->where('endMonth', $projection->endMonth($plan)->format('Y-m'))->where('monthsLeft', $projection->monthsLeft($plan, $today))->where('remainingBalance', $projection->remainingBalance($plan, $today))->etc())
                 ->has('payments', 1)
                 ->where('paymentsTruncated', false)
                 ->where('card', null)

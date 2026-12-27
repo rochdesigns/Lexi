@@ -48,7 +48,7 @@ class CreateDebt extends WriteTool
 
     protected string $name = 'create_debt';
 
-    protected string $description = 'Add a new debt: a credit card, a loan, buy-now-pay-later (bnpl) or an informal debt owed to a person. It adds a new debt; use update_debt or delete_debt for an existing one; do not call it twice for the same debt, and check list_debts first. Required for every type: name, type, interestType and, except for informal debts, dueDay. Informal: also outstandingBalanceCentavos. Credit card: also creditLimitCentavos, statementDay and either revolvingBalanceCentavos or totalDueCentavos (the whole statement, from which its installments are taken). Loan or bnpl: also a plan with totalMonths, startMonth and monthlyAmountCentavos (principalCentavos too for amortized and add_on). interestType amortized and revolving also need monthlyInterestRate.';
+    protected string $description = 'Add a new debt: a credit card, a loan, buy-now-pay-later (bnpl) or an informal debt owed to a person. It adds a new debt; use update_debt or delete_debt for an existing one, and add_debt_plan for a new installment on it; do not call it twice for the same debt, and check list_debts first. Required for every type: name, type, interestType and, except for informal debts, dueDay. Informal: also outstandingBalanceCentavos. Credit card: also creditLimitCentavos, statementDay and either revolvingBalanceCentavos or totalDueCentavos (the whole statement, from which its installments are taken). Loan or bnpl: also a plan with totalMonths, startMonth and monthlyAmountCentavos (principalCentavos too for amortized and add_on). interestType amortized and revolving also need monthlyInterestRate.';
 
     public function schema(JsonSchema $schema): array
     {

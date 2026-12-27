@@ -6,6 +6,7 @@ use Database\Factories\Money\PaymentPlanFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * A card installment or a loan's amortization. principal and monthly_amount
@@ -46,5 +47,15 @@ class PaymentPlan extends Model
     public function debt(): BelongsTo
     {
         return $this->belongsTo(Debt::class);
+    }
+
+    /**
+     * Payments recorded against this plan.
+     *
+     * @return HasMany<DebtPayment, $this>
+     */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(DebtPayment::class);
     }
 }

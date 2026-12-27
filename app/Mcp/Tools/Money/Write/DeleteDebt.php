@@ -19,7 +19,7 @@ class DeleteDebt extends WriteTool
 {
     protected string $name = 'delete_debt';
 
-    protected string $description = 'Permanently delete one debt, by its id from list_debts, with its payment plans and payment history. Money its payments took from an account is put back into that account. This cannot be undone: confirm with the user first, and to record that a debt was cleared use update_debt with status paid_off instead.';
+    protected string $description = 'Permanently delete one debt, by its id from list_debts, with its payment plans and payment history. Money its payments took from an account is put back into that account. To remove only one of its plans use delete_debt_plan. This cannot be undone: confirm with the user first, and to record that a debt was cleared use update_debt with status paid_off instead.';
 
     public function schema(JsonSchema $schema): array
     {

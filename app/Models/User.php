@@ -8,6 +8,7 @@ use App\Models\Money\CustomCategory;
 use App\Models\Money\Debt;
 use App\Models\Money\Goal;
 use App\Models\Money\IncomeSource;
+use App\Models\Money\PaymentPlan;
 use App\Models\Money\SpendingLimit;
 use App\Models\Money\Transaction;
 use App\Notifications\QueuedResetPassword;
@@ -18,6 +19,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -129,6 +131,16 @@ class User extends Authenticatable implements MustVerifyEmail, OAuthenticatable,
     public function debts(): HasMany
     {
         return $this->hasMany(Debt::class);
+    }
+
+    /**
+     * The payment plans on the user's debts.
+     *
+     * @return HasManyThrough<PaymentPlan, Debt, $this>
+     */
+    public function paymentPlans(): HasManyThrough
+    {
+        return $this->hasManyThrough(PaymentPlan::class, Debt::class);
     }
 
     /**

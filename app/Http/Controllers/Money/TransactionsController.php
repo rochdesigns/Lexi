@@ -19,7 +19,6 @@ use App\Services\Money\SpendingLimits;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -177,10 +176,7 @@ class TransactionsController extends Controller
     {
         abort_if($transaction->user_id !== $request->user()->id, 403);
 
-        DB::transaction(function () use ($transaction): void {
-            $this->ledger->move($transaction, -1);
-            $transaction->delete();
-        });
+        $this->ledger->removeTransaction($transaction);
 
         return back();
     }
