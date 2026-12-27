@@ -7,12 +7,14 @@ use App\Models\Money\Account;
 use App\Models\Money\Debt;
 use App\Models\Money\DebtPayment;
 use App\Models\Money\DebtType;
+use App\Models\Money\PaymentPlan;
 use App\Models\Money\Transaction;
 use App\Models\Money\TransactionCategory;
 use App\Models\Money\TransactionKind;
 use App\Models\Money\TransactionSource;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The writes behind recording money: one place, shared by the web controllers
@@ -57,13 +59,27 @@ class Ledger
     }
 
     /**
+     * Deletes an entry, first undoing what it did to its accounts. The bill it
+     * paid or pay day it settled is unpaid again, since both are read from entries.
+     */
+    public function removeTransaction(Transaction $transaction): void
+    {
+        DB::transaction(function () use ($transaction): void {
+            $current = Transaction::query()->lockForUpdate()->findOrFail($transaction->id);
+
+            $this->move($current, -1);
+            $current->delete();
+        });
+    }
+
+    /**
      * Brings an account's balance to what the bank shows. The gap is recorded
      * as an adjustment, so the history says where the balance was corrected;
      * nothing is recorded when the two already match.
      */
-    public function reconcileAccount(Account $account, int $actualBalance, ?string $date = null): ?Transaction
+    public function reconcileAccount(Account $account, int $actualBalance, ?string $date = null, ?string $note = null): ?Transaction
     {
-        return DB::transaction(function () use ($account, $actualBalance, $date): ?Transaction {
+        return DB::transaction(function () use ($account, $actualBalance, $date, $note): ?Transaction {
             $current = Account::query()->lockForUpdate()->findOrFail($account->id)->balance;
             $difference = $actualBalance - $current;
 
@@ -76,7 +92,7 @@ class Ledger
                 'date' => $date ?? now()->toDateString(),
                 'amount' => abs($difference),
                 'category' => TransactionCategory::Adjustment,
-                'note' => 'Reconciliation adjustment',
+                'note' => $note ?? 'Reconciliation adjustment',
                 'source' => TransactionSource::Manual,
                 'account_id' => $account->id,
             ]);
@@ -122,6 +138,61 @@ class Ledger
             } else {
                 $debt->cardDetail()->delete();
             }
+        });
+    }
+
+    /**
+     * Adds a payment plan to a debt. On a card, $fromRevolving moves that much
+     * out of the revolving balance into the plan, and $fee is charged to the
+     * card as an expense.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return array{plan: PaymentPlan, fee: Transaction|null}
+     */
+    public function addPlan(Debt $debt, array $attributes, int $fromRevolving = 0, int $fee = 0): array
+    {
+        return DB::transaction(function () use ($debt, $attributes, $fromRevolving, $fee): array {
+            if ($fromRevolving > 0) {
+                $card = $debt->cardDetail()->lockForUpdate()->firstOrFail();
+
+                if ($fromRevolving > $card->revolving_balance) {
+                    throw ValidationException::withMessages([
+                        'principal' => "The principal ({$fromRevolving} centavos) is more than the card's revolving balance ({$card->revolving_balance} centavos). Nothing was changed.",
+                    ]);
+                }
+
+                $card->update(['revolving_balance' => $card->revolving_balance - $fromRevolving]);
+            }
+
+            $plan = $debt->paymentPlans()->create($attributes);
+
+            return [
+                'plan' => $plan,
+                'fee' => $fee === 0 ? null : $this->recordTransaction($debt->user, [
+                    'kind' => TransactionKind::Expense,
+                    'date' => now()->toDateString(),
+                    'amount' => $fee,
+                    'category' => TransactionCategory::Other,
+                    'note' => 'Installment fee: '.$plan->description,
+                    'source' => TransactionSource::Manual,
+                    'debt_id' => $debt->id,
+                ]),
+            ];
+        });
+    }
+
+    /**
+     * Deletes a payment plan. On a card, $toRevolving goes back to the revolving balance.
+     */
+    public function removePlan(PaymentPlan $plan, int $toRevolving = 0): void
+    {
+        DB::transaction(function () use ($plan, $toRevolving): void {
+            if ($toRevolving > 0) {
+                $card = $plan->debt->cardDetail()->lockForUpdate()->firstOrFail();
+                $card->update(['revolving_balance' => $card->revolving_balance + $toRevolving]);
+            }
+
+            $plan->delete();
         });
     }
 

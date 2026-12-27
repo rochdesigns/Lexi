@@ -14,7 +14,7 @@ class ListTransactions extends MoneyTool
 {
     protected string $name = 'list_transactions';
 
-    protected string $description = 'List the user\'s expenses, income, transfers and balance adjustments for one month, newest first, with their ids, category (customCategoryName when it is one of the user\'s own) and the account or card used. Defaults to the current month. Use this to find an entry\'s id before editing it, or for questions about past spending.';
+    protected string $description = 'List the user\'s expenses, income, transfers and balance adjustments for one month, newest first, with their ids, category (customCategoryName when it is one of the user\'s own) and the account or card used. Defaults to the current month. Use this to find an entry\'s id before editing or deleting it, or for questions about past spending.';
 
     public function schema(JsonSchema $schema): array
     {

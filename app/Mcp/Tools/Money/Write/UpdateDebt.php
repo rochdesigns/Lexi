@@ -21,7 +21,7 @@ class UpdateDebt extends WriteTool
 {
     protected string $name = 'update_debt';
 
-    protected string $description = 'Change one existing debt\'s details, by its id from list_debts. Pass only the fields to change; the rest stay as they are, and pass null to clear an optional field such as lender or notes. Validated with the same rules as create_debt for the debt\'s (new) type. Payment plans, installments and payments are not changed here: use record_debt_payment for payments. Set status to paid_off to mark a debt cleared.';
+    protected string $description = 'Change one existing debt\'s details, by its id from list_debts. Pass only the fields to change; the rest stay as they are, and pass null to clear an optional field such as lender or notes. Validated with the same rules as create_debt for the debt\'s (new) type. Payment plans, installments and payments are not changed here: use add_debt_plan, update_debt_plan or delete_debt_plan for plans and record_debt_payment for payments. To turn a card\'s revolving balance into an installment use add_debt_plan with convertFromRevolving, not revolvingBalanceCentavos. Set status to paid_off to mark a debt cleared.';
 
     public function schema(JsonSchema $schema): array
     {

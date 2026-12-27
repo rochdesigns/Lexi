@@ -1,21 +1,29 @@
 <?php
 
 use App\Mcp\Servers\MoneyServer;
+use App\Mcp\Tools\Money\Write\AddDebtPlan;
+use App\Mcp\Tools\Money\Write\AdjustAccountBalance;
 use App\Mcp\Tools\Money\Write\CreateBill;
 use App\Mcp\Tools\Money\Write\CreateDebt;
 use App\Mcp\Tools\Money\Write\DeleteBill;
 use App\Mcp\Tools\Money\Write\DeleteDebt;
+use App\Mcp\Tools\Money\Write\DeleteDebtPlan;
+use App\Mcp\Tools\Money\Write\DeleteTransaction;
 use App\Mcp\Tools\Money\Write\RecordDebtPayment;
 use App\Mcp\Tools\Money\Write\RecordTransaction;
 use App\Mcp\Tools\Money\Write\UpdateBill;
 use App\Mcp\Tools\Money\Write\UpdateDebt;
+use App\Mcp\Tools\Money\Write\UpdateDebtPlan;
 use App\Mcp\Tools\Money\Write\UpdateTransaction;
 use App\Models\Money\Account;
 use App\Models\Money\Bill;
+use App\Models\Money\CardDetail;
 use App\Models\Money\CustomCategory;
 use App\Models\Money\Debt;
+use App\Models\Money\DebtPayment;
 use App\Models\Money\DebtType;
 use App\Models\Money\IncomeSource;
+use App\Models\Money\PaymentPlan;
 use App\Models\Money\Transaction;
 use App\Models\User;
 use Illuminate\Testing\TestResponse;
@@ -43,7 +51,7 @@ test('a read-only token is not offered the write tools', function (): void {
     $this->postJson('/mcp/money', rpc('tools/list'))
         ->assertOk()
         ->assertSee('list_accounts')
-        ->assertDontSee(['record_transaction', 'record_debt_payment', 'update_transaction', 'update_debt', 'delete_debt', 'create_bill', 'update_bill', 'delete_bill']);
+        ->assertDontSee(['record_transaction', 'record_debt_payment', 'update_transaction', 'update_debt', 'delete_debt', 'create_bill', 'update_bill', 'delete_bill', 'add_debt_plan', 'update_debt_plan', 'delete_debt_plan', 'adjust_account_balance', 'delete_transaction']);
 });
 
 test('a token with the write scope is offered the write tools', function (): void {
@@ -258,19 +266,23 @@ test('a debt payment cannot be paid from another user\'s account', function (): 
 test('the recording tools are annotated as additive, never destructive', function (string $tool): void {
     expect((new $tool)->toArray()['annotations'])->toMatchArray(['destructiveHint' => false, 'idempotentHint' => false])
         ->not->toHaveKey('readOnlyHint');
-})->with([RecordTransaction::class, RecordDebtPayment::class, CreateDebt::class, CreateBill::class]);
+})->with([RecordTransaction::class, RecordDebtPayment::class, CreateDebt::class, CreateBill::class, AddDebtPlan::class]);
+
+test('adjusting a balance is annotated as additive and safe to repeat', function (): void {
+    expect((new AdjustAccountBalance)->toArray()['annotations'])->toMatchArray(['destructiveHint' => false, 'idempotentHint' => true]);
+});
 
 test('the edit and delete tools are annotated as destructive and idempotent', function (string $tool): void {
     expect((new $tool)->toArray()['annotations'])->toMatchArray(['destructiveHint' => true, 'idempotentHint' => true])
         ->not->toHaveKey('readOnlyHint');
-})->with([UpdateTransaction::class, UpdateDebt::class, DeleteDebt::class, UpdateBill::class, DeleteBill::class]);
+})->with([UpdateTransaction::class, UpdateDebt::class, DeleteDebt::class, UpdateBill::class, DeleteBill::class, UpdateDebtPlan::class, DeleteDebtPlan::class, DeleteTransaction::class]);
 
 test('the server exposes exactly the reviewed write tools, and none of them is also a read tool', function (): void {
     $names = collect(MoneyServer::WRITE_TOOLS)->map(fn (string $tool): string => (new $tool)->name())->sort()->values()->all();
 
-    expect($names)->toBe(['create_bill', 'create_debt', 'delete_bill', 'delete_debt', 'record_debt_payment', 'record_transaction', 'update_bill', 'update_debt', 'update_transaction'])
+    expect($names)->toBe(['add_debt_plan', 'adjust_account_balance', 'create_bill', 'create_debt', 'delete_bill', 'delete_debt', 'delete_debt_plan', 'delete_transaction', 'record_debt_payment', 'record_transaction', 'update_bill', 'update_debt', 'update_debt_plan', 'update_transaction'])
         ->and(array_intersect(MoneyServer::TOOLS, MoneyServer::WRITE_TOOLS))->toBe([])
-        ->and(MoneyServer::WRITE_TOOLS)->toBe([RecordTransaction::class, RecordDebtPayment::class, CreateDebt::class, UpdateTransaction::class, UpdateDebt::class, DeleteDebt::class, CreateBill::class, UpdateBill::class, DeleteBill::class]);
+        ->and(MoneyServer::WRITE_TOOLS)->toBe([RecordTransaction::class, RecordDebtPayment::class, CreateDebt::class, UpdateTransaction::class, UpdateDebt::class, DeleteDebt::class, CreateBill::class, UpdateBill::class, DeleteBill::class, AddDebtPlan::class, UpdateDebtPlan::class, DeleteDebtPlan::class, AdjustAccountBalance::class, DeleteTransaction::class]);
 });
 
 /**
@@ -687,3 +699,412 @@ test('a read-only token cannot add, edit or delete a bill', function (string $to
 
     expect($bill->fresh()?->name)->toBe('Mine')->and($user->bills()->count())->toBe(1);
 })->with(['create_bill', 'update_bill', 'delete_bill']);
+
+function cardWithBalance(User $user, int $revolving): Debt
+{
+    $card = Debt::factory()->for($user)->create(['type' => DebtType::CreditCard, 'interest_type' => 'revolving', 'monthly_interest_rate' => 3.5, 'due_day' => 28]);
+    CardDetail::factory()->for($card)->create(['revolving_balance' => $revolving]);
+
+    return $card;
+}
+
+/**
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
+ */
+function conversionArguments(Debt $card, array $overrides = []): array
+{
+    return [
+        'debtId' => $card->id, 'description' => 'Balance conversion', 'principalCentavos' => 3_095_790,
+        'monthlyAmountCentavos' => 279_034, 'totalMonths' => 12, 'startMonth' => now()->format('Y-m'),
+        'convertFromRevolving' => true, 'feeCentavos' => 50_000,
+        ...$overrides,
+    ];
+}
+
+test('converting a card\'s balance moves it into a plan and charges only the fee', function (): void {
+    $user = signedIn();
+    $card = cardWithBalance($user, 3_095_790);
+
+    callMoneyTool($this, 'add_debt_plan', conversionArguments($card))
+        ->assertOk()
+        ->assertJsonPath('result.structuredContent.plan.remainingBalance', 3_348_408)
+        ->assertJsonPath('result.structuredContent.plan.monthsLeft', 12)
+        ->assertJsonPath('result.structuredContent.revolvingBalanceAfter', 0)
+        ->assertJsonPath('result.structuredContent.feeTransaction.amount', 50_000);
+
+    $plan = $card->paymentPlans()->sole();
+    $fee = $user->transactions()->sole();
+    expect($plan->principal)->toBe(3_095_790)
+        ->and($plan->interest_type->value)->toBe('add_on')
+        ->and($plan->in_minimum)->toBeFalse()
+        ->and($card->cardDetail->revolving_balance)->toBe(0)
+        ->and($card->balanceSnapshots()->sole()->revolving_balance)->toBe(0)
+        ->and($fee->amount)->toBe(50_000)
+        ->and($fee->debt_id)->toBe($card->id)
+        ->and($fee->account_id)->toBeNull();
+});
+
+test('converting more than the revolving balance is rejected, showing both amounts, and changes nothing', function (): void {
+    $user = signedIn();
+    $card = cardWithBalance($user, 2_664_602);
+
+    callMoneyTool($this, 'add_debt_plan', conversionArguments($card))
+        ->assertOk()->assertJsonPath('result.isError', true)->assertSee(['3095790', '2664602']);
+
+    expect($card->cardDetail->revolving_balance)->toBe(2_664_602)
+        ->and($card->paymentPlans()->count())->toBe(0)
+        ->and($user->transactions()->count())->toBe(0);
+});
+
+test('a plan for a new purchase leaves the revolving balance alone', function (): void {
+    $user = signedIn();
+    $card = cardWithBalance($user, 1_000_000);
+
+    callMoneyTool($this, 'add_debt_plan', ['debtId' => $card->id, 'description' => 'Laptop', 'monthlyAmountCentavos' => 100_000, 'totalMonths' => 6, 'startMonth' => '2027-01', 'inMinimum' => true])
+        ->assertOk()->assertJsonPath('result.structuredContent.revolvingBalanceAfter', 1_000_000);
+
+    expect($card->paymentPlans()->sole())->principal->toBe(600_000)->in_minimum->toBeTrue()->interest_type->toBeNull()
+        ->and($user->transactions()->count())->toBe(0);
+});
+
+test('a loan can take a second plan, but not a conversion or a fee', function (): void {
+    $user = signedIn();
+    $loan = Debt::factory()->for($user)->create();
+    PaymentPlan::factory()->for($loan)->create();
+    $arguments = ['debtId' => $loan->id, 'description' => 'Top up', 'principalCentavos' => 300_000, 'monthlyAmountCentavos' => 100_000, 'totalMonths' => 3, 'startMonth' => '2027-01'];
+
+    callMoneyTool($this, 'add_debt_plan', [...$arguments, 'convertFromRevolving' => true])->assertJsonPath('result.isError', true);
+    callMoneyTool($this, 'add_debt_plan', [...$arguments, 'feeCentavos' => 100])->assertJsonPath('result.isError', true);
+    expect($loan->paymentPlans()->count())->toBe(1);
+
+    callMoneyTool($this, 'add_debt_plan', $arguments)->assertOk()->assertJsonPath('result.structuredContent.debtId', $loan->id);
+    expect($loan->paymentPlans()->count())->toBe(2);
+});
+
+test('an informal debt cannot take a plan', function (): void {
+    $user = signedIn();
+    $debt = Debt::factory()->for($user)->create(['type' => DebtType::Informal, 'outstanding_balance' => 100_000]);
+
+    callMoneyTool($this, 'add_debt_plan', ['debtId' => $debt->id, 'description' => 'X', 'monthlyAmountCentavos' => 100, 'totalMonths' => 3, 'startMonth' => '2027-01'])
+        ->assertOk()->assertJsonPath('result.isError', true);
+
+    expect($debt->paymentPlans()->count())->toBe(0);
+});
+
+test('a plan that breaks the rules is rejected and nothing is written', function (array $overrides): void {
+    $user = signedIn();
+    $card = cardWithBalance($user, 3_095_790);
+
+    callMoneyTool($this, 'add_debt_plan', conversionArguments($card, $overrides))->assertOk()->assertJsonPath('result.isError', true);
+
+    expect($card->paymentPlans()->count())->toBe(0)
+        ->and($card->cardDetail->revolving_balance)->toBe(3_095_790)
+        ->and($user->transactions()->count())->toBe(0);
+})->with([
+    'a conversion without a principal' => [['principalCentavos' => null]],
+    'no description' => [['description' => null]],
+    'zero a month' => [['monthlyAmountCentavos' => 0]],
+    'too many months' => [['totalMonths' => 361]],
+    'a bad start month' => [['startMonth' => '2027-13']],
+    'more borrowed than repaid' => [['monthlyAmountCentavos' => 100_000]],
+    'a zero fee' => [['feeCentavos' => 0]],
+]);
+
+test('a plan edit changes only what it names and recalculates what is left', function (): void {
+    $this->travelTo('2026-12-15');
+    $user = signedIn();
+    $card = cardWithBalance($user, 500_000);
+    $plan = PaymentPlan::factory()->for($card)->create(['description' => 'Laptop', 'monthly_amount' => 100_000, 'total_months' => 12, 'principal' => 1_200_000, 'start_month' => '2026-11-01', 'in_minimum' => true]);
+    $payment = DebtPayment::factory()->for($card)->create(['payment_plan_id' => $plan->id]);
+
+    callMoneyTool($this, 'update_debt_plan', ['planId' => $plan->id, 'totalMonths' => 6])
+        ->assertOk()
+        ->assertJsonPath('result.structuredContent.plan.monthsLeft', 5)
+        ->assertJsonPath('result.structuredContent.plan.remainingBalance', 500_000);
+
+    expect($plan->fresh())->description->toBe('Laptop')->monthly_amount->toBe(100_000)->principal->toBe(600_000)->in_minimum->toBeTrue()
+        ->and($payment->fresh()->payment_plan_id)->toBe($plan->id)
+        ->and($card->cardDetail->revolving_balance)->toBe(500_000);
+});
+
+test('a plan can be marked paid off without touching its terms', function (): void {
+    $user = signedIn();
+    $plan = PaymentPlan::factory()->for(cardWithBalance($user, 0))->create(['interest_type' => 'add_on', 'principal' => 1_000_000]);
+
+    callMoneyTool($this, 'update_debt_plan', ['planId' => $plan->id, 'status' => 'paid_off'])
+        ->assertOk()->assertJsonPath('result.structuredContent.plan.remainingBalance', 0);
+
+    expect($plan->fresh())->status->value->toBe('paid_off')->principal->toBe(1_000_000)->interest_type->value->toBe('add_on');
+});
+
+test('a bad plan edit is rejected and nothing changes', function (array $changes): void {
+    $user = signedIn();
+    $plan = PaymentPlan::factory()->for(cardWithBalance($user, 0))->create();
+
+    callMoneyTool($this, 'update_debt_plan', ['planId' => $plan->id, ...$changes])->assertOk()->assertJsonPath('result.isError', true);
+
+    expect($plan->fresh())->monthly_amount->toBe(100_000)->principal->toBe(1_200_000)->total_months->toBe(12)->status->value->toBe('active');
+})->with([
+    'unknown status' => [['status' => 'cancelled']],
+    'zero a month' => [['monthlyAmountCentavos' => 0]],
+    'no months' => [['totalMonths' => 0]],
+    'more borrowed than repaid' => [['principalCentavos' => 1_200_001]],
+]);
+
+test('deleting a plan can put its principal back on the card', function (): void {
+    $user = signedIn();
+    $card = cardWithBalance($user, 100_000);
+    [$first, $second] = PaymentPlan::factory()->count(2)->for($card)->create();
+
+    callMoneyTool($this, 'delete_debt_plan', ['planId' => $first->id])
+        ->assertOk()->assertJsonPath('result.structuredContent.revolvingBalanceAfter', 100_000);
+    callMoneyTool($this, 'delete_debt_plan', ['planId' => $second->id, 'restoreToRevolvingCentavos' => 1_200_000])
+        ->assertOk()->assertJsonPath('result.structuredContent.revolvingBalanceAfter', 1_300_000);
+
+    expect($card->paymentPlans()->count())->toBe(0)->and($card->cardDetail->revolving_balance)->toBe(1_300_000);
+});
+
+test('a plan with recorded payments cannot be deleted', function (): void {
+    $user = signedIn();
+    $card = cardWithBalance($user, 100_000);
+    $plan = PaymentPlan::factory()->for($card)->create();
+    DebtPayment::factory()->for($card)->create(['payment_plan_id' => $plan->id]);
+
+    callMoneyTool($this, 'delete_debt_plan', ['planId' => $plan->id, 'restoreToRevolvingCentavos' => 100])
+        ->assertOk()->assertJsonPath('result.isError', true)->assertSee('update_debt_plan');
+
+    expect($plan->fresh())->not->toBeNull()->and($card->cardDetail->revolving_balance)->toBe(100_000);
+});
+
+test('payments not linked to a plan do not block its deletion, but are reported', function (): void {
+    $user = signedIn();
+    $loan = Debt::factory()->for($user)->create();
+    $plan = PaymentPlan::factory()->for($loan)->create();
+    DebtPayment::factory()->for($loan)->create();
+
+    callMoneyTool($this, 'delete_debt_plan', ['planId' => $plan->id])->assertOk()->assertJsonPath('result.structuredContent.unlinkedPayments', 1);
+
+    expect($plan->fresh())->toBeNull()->and($loan->payments()->count())->toBe(1);
+});
+
+test('a bad restore amount is rejected and the plan stays', function (): void {
+    $user = signedIn();
+    $loanPlan = PaymentPlan::factory()->for(Debt::factory()->for($user))->create();
+    $cardPlan = PaymentPlan::factory()->for(cardWithBalance($user, 0))->create();
+
+    callMoneyTool($this, 'delete_debt_plan', ['planId' => $loanPlan->id, 'restoreToRevolvingCentavos' => 100])->assertJsonPath('result.isError', true);
+    callMoneyTool($this, 'delete_debt_plan', ['planId' => $cardPlan->id, 'restoreToRevolvingCentavos' => -1])->assertJsonPath('result.isError', true);
+
+    expect(PaymentPlan::count())->toBe(2);
+});
+
+test('adjusting an account records the gap as one adjustment', function (): void {
+    $user = signedIn();
+    $account = Account::factory()->for($user)->create(['balance' => 273_589]);
+
+    $response = callMoneyTool($this, 'adjust_account_balance', ['accountId' => $account->id, 'actualBalanceCentavos' => 539_489])
+        ->assertOk()
+        ->assertJsonPath('result.structuredContent.oldBalance', 273_589)
+        ->assertJsonPath('result.structuredContent.newBalance', 539_489)
+        ->assertJsonPath('result.structuredContent.difference', 265_900);
+
+    $adjustment = $user->transactions()->sole();
+    $response->assertJsonPath('result.structuredContent.transactionId', $adjustment->id);
+    expect($adjustment->kind->value)->toBe('adjustment_increase')
+        ->and($adjustment->amount)->toBe(265_900)
+        ->and($adjustment->note)->toBe('Reconciliation adjustment')
+        ->and($adjustment->date->toDateString())->toBe(now()->toDateString())
+        ->and($account->fresh()->balance)->toBe(539_489);
+});
+
+test('adjusting an account down keeps the note and date given', function (): void {
+    $user = signedIn();
+    $account = Account::factory()->for($user)->create(['balance' => 50_000]);
+
+    callMoneyTool($this, 'adjust_account_balance', ['accountId' => $account->id, 'actualBalanceCentavos' => 0, 'note' => 'Lost cash', 'date' => '2026-12-01'])
+        ->assertOk()->assertJsonPath('result.structuredContent.difference', -50_000);
+
+    $adjustment = $user->transactions()->sole();
+    expect($adjustment->kind->value)->toBe('adjustment_decrease')
+        ->and($adjustment->note)->toBe('Lost cash')
+        ->and($adjustment->date->toDateString())->toBe('2026-12-01')
+        ->and($account->fresh()->balance)->toBe(0);
+});
+
+test('adjusting an account that already matches records nothing and says so', function (): void {
+    $user = signedIn();
+    $account = Account::factory()->for($user)->create(['balance' => 50_000]);
+
+    callMoneyTool($this, 'adjust_account_balance', ['accountId' => $account->id, 'actualBalanceCentavos' => 50_000])
+        ->assertOk()->assertSee('already matches')->assertJsonPath('result.structuredContent.transactionId', null);
+
+    expect($user->transactions()->count())->toBe(0);
+});
+
+test('a bad adjustment is rejected and nothing changes', function (array $arguments): void {
+    $user = signedIn();
+    $account = Account::factory()->for($user)->create(['balance' => 50_000]);
+
+    callMoneyTool($this, 'adjust_account_balance', ['accountId' => $account->id, ...$arguments])->assertOk()->assertJsonPath('result.isError', true);
+
+    expect($account->fresh()->balance)->toBe(50_000)->and($user->transactions()->count())->toBe(0);
+})->with([
+    'no balance' => [[]],
+    'a negative balance' => [['actualBalanceCentavos' => -1]],
+    'a bad date' => [['actualBalanceCentavos' => 1, 'date' => 'yesterday']],
+]);
+
+test('deleting an expense, income or adjustment puts the balance back', function (string $tool, array $arguments): void {
+    $user = signedIn();
+    $account = Account::factory()->for($user)->create(['balance' => 100_000]);
+
+    callMoneyTool($this, $tool, ['accountId' => $account->id, ...$arguments])->assertOk();
+    $transaction = $user->transactions()->sole();
+    expect($account->fresh()->balance)->not->toBe(100_000);
+
+    callMoneyTool($this, 'delete_transaction', ['transactionId' => $transaction->id])
+        ->assertOk()
+        ->assertJsonPath('result.structuredContent.transaction.id', $transaction->id)
+        ->assertJsonPath('result.structuredContent.transaction.amount', $transaction->amount)
+        ->assertJsonPath('result.structuredContent.accounts.0.balance', 100_000);
+
+    expect($account->fresh()->balance)->toBe(100_000)->and($user->transactions()->count())->toBe(0);
+})->with([
+    'expense' => ['record_transaction', ['amountCentavos' => 25_000, 'category' => 'food']],
+    'income' => ['record_transaction', ['kind' => 'income', 'amountCentavos' => 25_000]],
+    'adjustment up' => ['adjust_account_balance', ['actualBalanceCentavos' => 130_000]],
+    'adjustment down' => ['adjust_account_balance', ['actualBalanceCentavos' => 70_000]],
+]);
+
+test('deleting a transfer puts both sides back', function (): void {
+    $user = signedIn();
+    $from = Account::factory()->for($user)->create(['balance' => 100_000]);
+    $to = Account::factory()->for($user)->create(['balance' => 5_000]);
+
+    callMoneyTool($this, 'record_transaction', ['kind' => 'transfer', 'amountCentavos' => 40_000, 'accountId' => $from->id, 'toAccountId' => $to->id])->assertOk();
+    callMoneyTool($this, 'delete_transaction', ['transactionId' => $user->transactions()->sole()->id])
+        ->assertOk()->assertJsonCount(2, 'result.structuredContent.accounts');
+
+    expect($from->fresh()->balance)->toBe(100_000)->and($to->fresh()->balance)->toBe(5_000);
+});
+
+test('deleting a card charge takes it off the card', function (): void {
+    $user = signedIn();
+    $card = cardWithBalance($user, 200_000);
+    $projected = fn (): int => callMoneyTool($this, 'list_debts', [])->json('result.structuredContent.debts.0.card.projectedStatement');
+
+    callMoneyTool($this, 'record_transaction', ['amountCentavos' => 30_000, 'category' => 'shopping', 'debtId' => $card->id])->assertOk();
+    expect($projected())->toBe(230_000);
+
+    callMoneyTool($this, 'delete_transaction', ['transactionId' => $user->transactions()->sole()->id])
+        ->assertOk()
+        ->assertJsonPath('result.structuredContent.card.projectedStatement', 200_000)
+        ->assertJsonPath('result.structuredContent.card.revolvingBalance', 200_000);
+
+    expect($projected())->toBe(200_000);
+});
+
+test('deleting a bill payment makes the bill unpaid again', function (): void {
+    $user = signedIn();
+    $account = Account::factory()->for($user)->create(['balance' => 100_000]);
+    $bill = Bill::factory()->for($user)->create(['account_id' => $account->id]);
+    $paid = fn (): bool => callMoneyTool($this, 'list_bills', [])->json('result.structuredContent.bills.0.paidThisMonth');
+
+    callMoneyTool($this, 'record_transaction', ['amountCentavos' => 20_000, 'category' => 'home', 'billId' => $bill->id])->assertOk();
+    expect($paid())->toBeTrue();
+
+    callMoneyTool($this, 'delete_transaction', ['transactionId' => $user->transactions()->sole()->id])->assertOk();
+
+    expect($paid())->toBeFalse()->and($account->fresh()->balance)->toBe(100_000);
+});
+
+test('deleting income reopens the pay day it settled', function (): void {
+    $user = signedIn();
+    $account = Account::factory()->for($user)->create(['balance' => 0]);
+    $source = IncomeSource::factory()->for($user)->create();
+
+    callMoneyTool($this, 'record_transaction', ['kind' => 'income', 'amountCentavos' => 500_000, 'accountId' => $account->id, 'incomeSourceId' => $source->id, 'payDate' => now()->toDateString()])->assertOk();
+    expect($source->receipts()->count())->toBe(1);
+
+    callMoneyTool($this, 'delete_transaction', ['transactionId' => $user->transactions()->sole()->id])->assertOk();
+
+    expect($source->receipts()->count())->toBe(0)->and($account->fresh()->balance)->toBe(0);
+});
+
+test('deleting a charge that is also on an imported statement says the imported one counts', function (): void {
+    $user = signedIn();
+    $card = cardWithBalance($user, 0);
+    $manual = Transaction::factory()->for($user)->onCard($card)->create();
+    $imported = Transaction::factory()->for($user)->onCard($card)->create(['source' => 'statement_import', 'matched_transaction_id' => $manual->id]);
+
+    callMoneyTool($this, 'delete_transaction', ['transactionId' => $imported->id])->assertOk()->assertJsonPath('result.isError', true);
+    callMoneyTool($this, 'delete_transaction', ['transactionId' => $manual->id])->assertOk()->assertSee('imported entry now counts');
+
+    expect($user->transactions()->counted()->sole()->id)->toBe($imported->id);
+});
+
+test('a delete without a usable id is rejected', function (array $arguments): void {
+    $user = signedIn();
+    Transaction::factory()->for($user)->create(['account_id' => Account::factory()->for($user)]);
+
+    callMoneyTool($this, 'delete_transaction', $arguments)->assertOk()->assertJsonPath('result.isError', true);
+
+    expect($user->transactions()->count())->toBe(1);
+})->with(['no id' => [[]], 'not a number' => [['transactionId' => 'all']], 'unknown id' => [['transactionId' => 999_999]]]);
+
+/**
+ * A call to each plan, balance and delete tool that would succeed for $owner.
+ *
+ * @return array{0: array<string, mixed>, 1: Closure(): array<int, mixed>}
+ */
+function ownedCall(User $owner, string $tool): array
+{
+    $card = cardWithBalance($owner, 3_095_790);
+    $plan = PaymentPlan::factory()->for($card)->create();
+    $account = Account::factory()->for($owner)->create(['balance' => 50_000]);
+    $transaction = Transaction::factory()->for($owner)->create(['account_id' => $account->id]);
+
+    return [
+        match ($tool) {
+            'add_debt_plan' => conversionArguments($card),
+            'update_debt_plan' => ['planId' => $plan->id, 'description' => 'Changed'],
+            'delete_debt_plan' => ['planId' => $plan->id, 'restoreToRevolvingCentavos' => 100],
+            'adjust_account_balance' => ['accountId' => $account->id, 'actualBalanceCentavos' => 1],
+            default => ['transactionId' => $transaction->id],
+        },
+        fn (): array => [
+            $card->cardDetail()->sole()->revolving_balance,
+            $card->paymentPlans()->pluck('description')->all(),
+            $account->fresh()->balance,
+            $owner->transactions()->pluck('id')->all(),
+        ],
+    ];
+}
+
+dataset('plan, balance and delete tools', [
+    'add_debt_plan' => ['add_debt_plan', 'No debt'],
+    'update_debt_plan' => ['update_debt_plan', 'No plan'],
+    'delete_debt_plan' => ['delete_debt_plan', 'No plan'],
+    'adjust_account_balance' => ['adjust_account_balance', 'No account'],
+    'delete_transaction' => ['delete_transaction', 'No entry'],
+]);
+
+test('another user\'s id is not found and nothing changes', function (string $tool, string $error): void {
+    signedIn();
+    [$arguments, $state] = ownedCall(User::factory()->create(), $tool);
+    $before = $state();
+
+    callMoneyTool($this, $tool, $arguments)->assertOk()->assertJsonPath('result.isError', true)->assertSee($error);
+
+    expect($state())->toBe($before);
+})->with('plan, balance and delete tools');
+
+test('a read-only token cannot change plans, balances or entries', function (string $tool): void {
+    [$arguments, $state] = ownedCall(signedIn(['mcp:use']), $tool);
+    $before = $state();
+
+    callMoneyTool($this, $tool, $arguments)->assertOk()->assertJsonMissingPath('result.structuredContent');
+
+    expect($state())->toBe($before);
+})->with('plan, balance and delete tools');

@@ -3,6 +3,8 @@
 namespace App\Mcp\Tools\Money;
 
 use App\Models\User;
+use App\Services\Money\Projection;
+use Carbon\CarbonInterface;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -60,6 +62,28 @@ abstract class MoneyTool extends Tool
             'billId' => $transaction->bill_id,
             'incomeSourceId' => $transaction->income_source_id,
             'payDate' => $transaction->pay_date?->toDateString(),
+        ];
+    }
+
+    /**
+     * How a payment plan reads back to the client.
+     *
+     * @return array<string, mixed>
+     */
+    protected function planRow(mixed $plan, Projection $projection, CarbonInterface $today): array
+    {
+        return [
+            'id' => $plan->id,
+            'description' => $plan->description,
+            'principal' => $plan->principal,
+            'monthlyAmount' => $plan->monthly_amount,
+            'totalMonths' => $plan->total_months,
+            'startMonth' => $plan->start_month->format('Y-m'),
+            'endMonth' => $projection->endMonth($plan)->format('Y-m'),
+            'monthsLeft' => $projection->monthsLeft($plan, $today),
+            'remainingBalance' => $projection->remainingBalance($plan, $today),
+            'inMinimum' => $plan->in_minimum,
+            'status' => $plan->status->value,
         ];
     }
 }

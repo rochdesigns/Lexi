@@ -42,7 +42,7 @@ class UpdateTransaction extends WriteTool
 
     protected string $name = 'update_transaction';
 
-    protected string $description = 'Change one existing expense, income or transfer entry, by its id from list_transactions or record_transaction. Pass only the fields to change; the rest stay as they are, and pass null to clear an optional field such as note or billId. The kind cannot change. Account balances follow the edit: the old entry is undone and the new one applied. Same rules as record_transaction: an expense has a category or customCategoryId, and is paid from an account (accountId) or charged to a card (debtId), never both; passing one of those replaces the other.';
+    protected string $description = 'Change one existing expense, income or transfer entry, by its id from list_transactions or record_transaction. Pass only the fields to change; the rest stay as they are, and pass null to clear an optional field such as note or billId. The kind cannot change, and balance adjustments cannot be edited: use delete_transaction to remove an entry. Account balances follow the edit: the old entry is undone and the new one applied. Same rules as record_transaction: an expense has a category or customCategoryId, and is paid from an account (accountId) or charged to a card (debtId), never both; passing one of those replaces the other.';
 
     public function schema(JsonSchema $schema): array
     {
