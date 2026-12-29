@@ -8,7 +8,7 @@
 
 **Tech Stack:** Laravel 13 (Eloquent query builder aggregates), Inertia v3 + Vue 3 (existing `PayoffPlan.vue` page), Pest 4.
 
-**Spec:** `docs/superpowers/specs/2026-08-27-money-section-debt-focus-design.md` (decision #4 / "Revolving vs. installment debt", line 48: *"each period surfaces 'paid $X, spent $Y this period → net $Z toward payoff' ... 'spent' is the sum of `expense` transactions on the debt's `linked_account_id` this period, 'paid' is the sum of `transfer` transactions crediting it — no separate tracking field needed."*). Continuity doc: `docs/superpowers/plans/2026-08-27-money-section-debt-focus-handoff.md` ("Suggested next step", item 4).
+**Spec:** `docs/superpowers/specs/2026-08-27-money-section-debt-focus-design.md` (decision #4 / "Revolving vs. installment debt", line 48: *"each period surfaces 'paid $X, spent $Y this period → net $Z toward payoff' ... 'spent' is the sum of `expense` transactions on the debt's `linked_account_id` this period, 'paid' is the sum of `transfer` transactions crediting it — no separate tracking field needed."*).
 
 ## Global Constraints
 

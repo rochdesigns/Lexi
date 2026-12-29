@@ -2775,9 +2775,3 @@ Expected: PASS, project-wide.
 git add resources/js/pages/Ledger.vue
 git commit -m "feat: add envelope picker to the ledger transaction form"
 ```
-
----
-
-## Post-plan: update the handoff doc
-
-Once all 11 tasks are merged, append a "Progress since this handoff" entry to `docs/superpowers/plans/2026-08-27-money-section-debt-focus-handoff.md` describing what shipped, following the style of the existing entries for the ledger/payoff-plan UI track. This isn't a task with its own tests — it's documentation upkeep, done once, by hand, after everything above is verified working.

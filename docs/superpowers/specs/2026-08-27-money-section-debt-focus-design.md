@@ -2,7 +2,6 @@
 
 **Date:** 2026-08-27
 **Status:** Draft
-**Origin:** `docs/superpowers/plans/2026-08-27-money-section-debt-focus-handoff.md`
 
 ## Framing
 

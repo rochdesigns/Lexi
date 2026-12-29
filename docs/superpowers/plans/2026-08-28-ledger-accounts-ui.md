@@ -8,7 +8,7 @@
 
 **Tech Stack:** Laravel 13 / PHP 8.4, Eloquent, Inertia v3 + Vue 3, Tailwind v4, Pest 4, Laravel Wayfinder.
 
-**Spec:** `docs/superpowers/specs/2026-08-27-money-section-debt-focus-design.md` (`Account` and `Transaction` entity sections) and `docs/superpowers/plans/2026-08-27-money-section-debt-focus-handoff.md` ("Suggested next step", item 1).
+**Spec:** `docs/superpowers/specs/2026-08-27-money-section-debt-focus-design.md` (`Account` and `Transaction` entity sections).
 
 ## Global Constraints
 
