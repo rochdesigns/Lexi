@@ -8,7 +8,7 @@
 
 **Tech Stack:** Laravel 13 (Pest 4 feature tests, SQLite with foreign keys enabled), Inertia v3 + Vue 3, Laravel Wayfinder for typed route/action imports.
 
-**Spec:** `docs/superpowers/specs/2026-08-27-money-section-debt-focus-design.md` (Transaction model, §"Transaction"); continuity notes in `docs/superpowers/plans/2026-08-27-money-section-debt-focus-handoff.md` ("Suggested next step" → step 2).
+**Spec:** `docs/superpowers/specs/2026-08-27-money-section-debt-focus-design.md` (Transaction model, §"Transaction").
 
 ## Global Constraints
 

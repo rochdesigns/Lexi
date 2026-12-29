@@ -2,7 +2,7 @@
 
 **Date:** 2026-08-28
 **Status:** Draft
-**Origin:** `docs/superpowers/specs/2026-08-27-money-section-debt-focus-design.md` ("Budgeting: debt-first, zero-based" section), via `docs/superpowers/plans/2026-08-27-money-section-debt-focus-handoff.md`
+**Origin:** `docs/superpowers/specs/2026-08-27-money-section-debt-focus-design.md` ("Budgeting: debt-first, zero-based" section)
 
 ## Framing
 

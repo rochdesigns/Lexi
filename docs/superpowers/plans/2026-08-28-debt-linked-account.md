@@ -8,7 +8,7 @@
 
 **Tech Stack:** Laravel 13 / PHP 8.4, Eloquent, Pest 4.
 
-**Spec:** `docs/superpowers/specs/2026-08-27-money-section-debt-focus-design.md` (see the `Debt` entity section) and `docs/superpowers/plans/2026-08-27-money-section-debt-focus-handoff.md` ("Suggested next step").
+**Spec:** `docs/superpowers/specs/2026-08-27-money-section-debt-focus-design.md` (see the `Debt` entity section).
 
 ## Global Constraints
 
