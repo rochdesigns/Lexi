@@ -759,9 +759,9 @@ const stats = computed(() => {
                     :monthly-rate="debt.monthlyInterestRate"
                 />
                 <InfoNote id="debt-card-figures" blueprint>
-                    Card figures come from the statement you last entered.
-                    Installments are part of the minimum, so they do not pay
-                    down the balance that carries over.
+                    Card figures come from the statement you last entered, less
+                    the payments you record after it closes. Payments towards an
+                    installment do not pay down the balance that carries over.
                 </InfoNote>
             </div>
         </div>

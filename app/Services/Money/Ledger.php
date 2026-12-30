@@ -4,6 +4,7 @@ namespace App\Services\Money;
 
 use App\Http\Requests\Money\DebtRequest;
 use App\Models\Money\Account;
+use App\Models\Money\CardDetail;
 use App\Models\Money\Debt;
 use App\Models\Money\DebtPayment;
 use App\Models\Money\DebtType;
@@ -197,9 +198,9 @@ class Ledger
     }
 
     /**
-     * Payments are history. A debt with only a balance (informal) has it
-     * brought down, and a payment that names the account it was paid from takes
-     * the amount out of that account.
+     * A debt with only a balance (informal) has it brought down, and so does a
+     * card's revolving balance. For any other debt a payment is history. One
+     * that names the account it was paid from takes the amount out of that account.
      *
      * @param  array<string, mixed>  $attributes
      */
@@ -215,6 +216,8 @@ class Ledger
             if ($debt->type === DebtType::Informal && $debt->outstanding_balance !== null) {
                 $debt->update(['outstanding_balance' => max(0, $debt->outstanding_balance - $payment->amount)]);
             }
+
+            $this->payDownCard($debt, $payment);
 
             return $payment;
         });
@@ -237,8 +240,43 @@ class Ledger
                 Account::whereKey($payment->account_id)->increment('balance', $payment->amount);
             }
 
+            $card = $payment->balance_reduction > 0 ? $debt->cardDetail()->lockForUpdate()->first() : null;
+
+            if ($card !== null && $this->isSinceLastStatement($card, $payment)) {
+                $card->update(['revolving_balance' => $card->revolving_balance + $payment->balance_reduction]);
+            }
+
             $payment->delete();
         });
+    }
+
+    /**
+     * Takes a payment off the card's revolving balance, never below zero, and
+     * notes how much came off. A payment towards an installment does not lower
+     * it, and one from before the last statement closed is already in it.
+     */
+    private function payDownCard(Debt $debt, DebtPayment $payment): void
+    {
+        if ($debt->type !== DebtType::CreditCard || $payment->payment_plan_id !== null) {
+            return;
+        }
+
+        $card = $debt->cardDetail()->lockForUpdate()->first();
+
+        if ($card === null || ! $this->isSinceLastStatement($card, $payment)) {
+            return;
+        }
+
+        $reduction = min($card->revolving_balance, $payment->amount);
+        $card->update(['revolving_balance' => $card->revolving_balance - $reduction]);
+        $payment->update(['balance_reduction' => $reduction]);
+    }
+
+    private function isSinceLastStatement(CardDetail $card, DebtPayment $payment): bool
+    {
+        $lastClosed = $this->projection->latestClosingDate($card->statement_day, now());
+
+        return $payment->date->toDateString() > $lastClosed->toDateString();
     }
 
     /**

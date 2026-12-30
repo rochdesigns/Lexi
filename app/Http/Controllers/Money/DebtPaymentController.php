@@ -15,8 +15,8 @@ class DebtPaymentController extends Controller
     public function __construct(private Ledger $ledger) {}
 
     /**
-     * Payments are history, unless they name an account they were paid from
-     * or the debt only has a balance (informal).
+     * Payments are history, unless they name an account they were paid from,
+     * the debt only has a balance (informal), or it is a card.
      */
     public function store(DebtPaymentRequest $request, Debt $debt): RedirectResponse
     {
