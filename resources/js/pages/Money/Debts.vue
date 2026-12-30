@@ -258,7 +258,7 @@ function utilizationColor(debt: DebtSummary): string {
                     What is due this month is the Debt payments number on the
                     Overview, and each due date shows on the calendar and in the
                     shortfall warnings. Card figures come from the statement you
-                    last entered.
+                    last entered, less payments recorded since.
                 </InfoNote>
 
                 <!-- A. Roll-off -->

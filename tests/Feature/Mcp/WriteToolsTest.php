@@ -1108,3 +1108,21 @@ test('a read-only token cannot change plans, balances or entries', function (str
 
     expect($state())->toBe($before);
 })->with('plan, balance and delete tools');
+
+test('recording a card payment lowers its revolving balance unless it pays an installment', function (): void {
+    $user = signedIn();
+    $card = Debt::factory()->for($user)->create(['type' => DebtType::CreditCard]);
+    CardDetail::factory()->for($card)->create(['revolving_balance' => 90_000]);
+    $plan = PaymentPlan::factory()->for($card)->create();
+    $otherPlan = PaymentPlan::factory()->create();
+    $pay = fn (array $arguments): TestResponse => $this->postJson('/mcp/money', rpc('tools/call', [
+        'name' => 'record_debt_payment',
+        'arguments' => ['debtId' => $card->id, 'amountCentavos' => 40_000, ...$arguments],
+    ]))->assertOk();
+
+    $pay([])->assertJsonPath('result.structuredContent.revolvingBalanceAfter', 50_000);
+    $pay(['planId' => $plan->id])->assertJsonPath('result.structuredContent.revolvingBalanceAfter', 50_000);
+    $pay(['planId' => $otherPlan->id])->assertJsonMissingPath('result.structuredContent');
+
+    expect($card->payments()->pluck('payment_plan_id')->all())->toBe([null, $plan->id]);
+});
